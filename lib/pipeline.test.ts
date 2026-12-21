@@ -1,7 +1,9 @@
 // Run with: npm test
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { buildCutList } from "./cutlist";
 import { addMissedFillers, analyze, ffmpegMajor, filterScriptArgs, isFiller, keepSegments, withRetry, type Word } from "./pipeline";
+import { resolveFillers } from "./score";
 
 // 10 ms RMS frames: quiet room tone everywhere, loud where `loud` says.
 function level(seconds: number, loud: [number, number][]): number[] {
@@ -19,6 +21,37 @@ test("isFiller normalises case and punctuation", () => {
   assert.ok(isFiller("Um,"));
   assert.ok(isFiller("uh..."));
   assert.ok(!isFiller("umbrella"));
+});
+
+test("--fillers replaces the defaults and --keep-fillers takes priority for this run only", async () => {
+  const input = [w("Um,", 0.1, 0.4), w("Like...", 0.6, 0.9), w("uh", 1.1, 1.4), w("hello", 1.6, 2)];
+  const custom = await analyze(input, 2, false, resolveFillers(" UM, like,like ", "um"));
+  assert.deepEqual(custom.topFillers, [["like", 1]]);
+  assert.deepEqual(custom.cutIdx, { 1: "filler" });
+  const standard = await analyze(input, 2, false);
+  assert.deepEqual(standard.cutIdx, { 0: "filler", 2: "filler" });
+  assert.ok(custom.score > standard.score);
+});
+
+test("--keep-fillers um keeps the word in the transcript and out of filler cuts", async () => {
+  const input = [w("Um,", 0.1, 0.4), w("well", 0.6, 0.9), w("uh", 1.1, 1.4), w("yes", 1.6, 2)];
+  const list = buildCutList(await analyze(input, 2, false, resolveFillers(undefined, "um")));
+  assert.equal(list.transcript, "Um, well yes");
+  assert.deepEqual(list.cuts.filter((c) => c.type === "filler").map((c) => c.text), ["uh"]);
+});
+
+test("an empty or multi-word filler entry fails before transcription", () => {
+  assert.throws(() => resolveFillers("um,,uh"), /--fillers/);
+  assert.throws(() => resolveFillers(undefined, "you know"), /--keep-fillers/);
+});
+
+test("a custom filler heard only in hints can be cut, and a kept um is not trimmed as silence", async () => {
+  const custom = resolveFillers("like");
+  const out = addMissedFillers(words, [w("Like,", 1.0, 1.3)], level(3, speech), custom);
+  assert.deepEqual((await analyze(out, 3, false, custom)).topFillers, [["like", 1]]);
+  const withUm = addMissedFillers(words, [w("um", 1.0, 1.3)], level(3, speech));
+  const kept = keepSegments(await analyze(withUm, 3, false, custom));
+  assert.ok(kept.some((s) => s.start <= 1.35 && s.end >= 1.35));
 });
 
 test("a hinted filler is placed on the loud audio inside the gap, not on the hint's own timing", () => {

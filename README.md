@@ -27,6 +27,17 @@ npx tsx cli/umless.ts my-video.mp4
 
 The terminal prints an Um Score (ums per minute, stutters and retakes, seconds of dead air), your transcript with every cut word struck through, and the before/after length. Audio files work too and come out as `.m4a`.
 
+### Choose which filler words to cut
+
+`--fillers` replaces the default list for one run. `--keep-fillers` removes words from that list (or from the defaults if you omit `--fillers`). If you use both, the words to keep take priority in either order.
+
+```bash
+npx tsx cli/umless.ts my-video.mp4 --fillers um,uh,erm,like --score
+npx tsx cli/umless.ts my-video.mp4 --keep-fillers um
+```
+
+Use comma-separated single words. Matching ignores case and punctuation in the transcript. Preview with `--score` before cutting a word like “like” that can also carry meaning. Repeats and retakes are still handled separately.
+
 ## Run fully local (no API key)
 
 Without `OPENROUTER_API_KEY` (or with `UMLESS_STT=local`), Umless transcribes on your machine with [whisper.cpp](https://github.com/ggml-org/whisper.cpp). It's free and the audio never leaves your computer. Set it up once:

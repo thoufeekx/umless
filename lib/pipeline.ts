@@ -112,7 +112,7 @@ async function sttWords(wav: string, model: string): Promise<Word[]> {
 }
 
 // UMLESS_STT=local, or no OPENROUTER_API_KEY at all, transcribes on this machine with whisper.cpp (free).
-export async function transcribe(wav: string): Promise<Word[]> {
+export async function transcribe(wav: string, fillers: ReadonlySet<string> = FILLERS): Promise<Word[]> {
   if (useLocalStt()) {
     console.error(
       process.env.OPENROUTER_API_KEY
@@ -126,8 +126,10 @@ export async function transcribe(wav: string): Promise<Word[]> {
     sttWords(wav, STT_MODEL),
     useHints ? sttWords(wav, FILLER_MODEL).catch(() => [] as Word[]) : Promise.resolve([] as Word[]),
   ]);
-  if (!hints.some((w) => isFiller(w.text))) return words;
-  return addMissedFillers(words, hints, frameRms(await readPcm(wav)));
+  // Recover even a kept "um" so it occupies speech time instead of being trimmed as dead air.
+  const candidates = new Set([...FILLERS, ...fillers]);
+  if (!hints.some((w) => isFiller(w.text, candidates))) return words;
+  return addMissedFillers(words, hints, frameRms(await readPcm(wav)), candidates);
 }
 
 
@@ -139,11 +141,11 @@ const HINT_MIN_RUN = 0.08;
 // Adds fillers that `hints` (a second transcript) heard but `words` skipped. Each one is only added where the main
 // transcript has a silent-looking gap and the audio in that gap is actually loud, and it takes the timing of that
 // loud run, never of the hint. So a hint can never cause a real word to be cut.
-export function addMissedFillers(words: Word[], hints: Word[], rms: number[]): Word[] {
+export function addMissedFillers(words: Word[], hints: Word[], rms: number[], candidates: ReadonlySet<string> = FILLERS): Word[] {
   if (!rms.length) return words;
   const thr = speechThreshold(rms);
-  const content = words.filter((w) => !isFiller(w.text)).sort((a, b) => a.start - b.start);
-  const known = words.filter((w) => isFiller(w.text)).map((w) => (w.start + w.end) / 2);
+  const content = words.filter((w) => !isFiller(w.text, candidates)).sort((a, b) => a.start - b.start);
+  const known = words.filter((w) => isFiller(w.text, candidates)).map((w) => (w.start + w.end) / 2);
   const gaps: [number, number][] = [];
   let prev = 0;
   for (const w of content) {
@@ -154,7 +156,7 @@ export function addMissedFillers(words: Word[], hints: Word[], rms: number[]): W
 
   const added: Word[] = [];
   for (const h of hints) {
-    if (!isFiller(h.text)) continue;
+    if (!isFiller(h.text, candidates)) continue;
     const mid = (h.start + h.end) / 2;
     if (known.some((k) => Math.abs(k - mid) < 0.4)) continue;
     const lo = h.start - HINT_SLACK;
@@ -281,13 +283,13 @@ async function findRetakes(words: Word[], already: Set<number>): Promise<number[
   }
 }
 
-export async function analyze(words: Word[], duration: number, useAI = true): Promise<Analysis> {
+export async function analyze(words: Word[], duration: number, useAI = true, fillers: ReadonlySet<string> = FILLERS): Promise<Analysis> {
   const cutIdx: Record<number, Cut["reason"]> = {};
   const counts = new Map<string, number>();
 
   words.forEach((w, i) => {
     const n = norm(w.text);
-    if (FILLERS.has(n)) {
+    if (fillers.has(n)) {
       cutIdx[i] = "filler";
       counts.set(n, (counts.get(n) || 0) + 1);
     }
