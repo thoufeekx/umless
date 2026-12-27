@@ -23,7 +23,7 @@ Needs `ffmpeg` on the PATH and `AudioBet/.env` with `OPENROUTER_API_KEY` (all AI
 
 1. ElevenLabs Scribe v2 transcribes word by word. In parallel, Parakeet TDT 0.6b v3 (a second, cheap pass) lists the ums Scribe skipped; each one is cut only where Scribe has a gap and the audio in that gap is loud, using that audio's own timing (`addMissedFillers`). On the 3-clip eval (PR "Catch the ums"), filler recall went from 4% (AssemblyAI) to 91%, at 96% precision. Turn the second pass off with `UMLESS_FILLER_MODEL=off`.
 2. Rules mark fillers and repeated phrases; gpt-5-mini marks retakes and false starts.
-3. ffmpeg cuts the kept segments, each boundary snapped to the quietest 10 ms nearby, with 15 ms fades; long pauses shrink to 0.25 s.
+3. ffmpeg cuts the kept segments, each boundary snapped to the quietest 10 ms nearby, with 15 ms fades; long pauses shrink to 0.25 s plus the padding (`--padding`, 80 ms on each side by default).
 4. Studio Sound: local ffmpeg denoise + compression + loudness normalisation (free).
 5. Re-voice: gpt-5-mini polishes each sentence; HeyGen Voice (stateless clone from a 15 s sample of the speaker, free tier first)
    or a Gemini stock voice speaks it; each video segment is stretched to fit its new line.

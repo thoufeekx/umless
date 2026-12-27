@@ -26,6 +26,7 @@ export type Segment = { start: number; end: number };
 const MAX_GAP = 0.45; // longest silence we keep between words
 const KEEP_GAP = 0.25; // silence left behind when we shrink a long pause
 const PAD = 0.04;
+export const DEFAULT_PADDING = 0.08; // extra air kept on both sides of a cut (--padding)
 
 
 export function run(cmd: string, args: string[]): Promise<string> {
@@ -338,28 +339,45 @@ export async function analyze(words: Word[], duration: number, useAI = true): Pr
   };
 }
 
-// Turns the kept words into time ranges to keep, shrinking long pauses.
-export function keepSegments(a: Analysis): Segment[] {
-  const kept = a.words.filter((_, i) => !a.cutIdx[i]);
+// Turns the kept words into time ranges to keep, shrinking long pauses. `padding` (seconds) leaves
+// extra air around each cut, but never reaches into a word that was cut.
+export function keepSegments(a: Analysis, padding = DEFAULT_PADDING): Segment[] {
+  const kept = a.words.map((_, i) => i).filter((i) => !a.cutIdx[i]);
   if (!kept.length) return [];
   const segs: Segment[] = [];
-  let cur: Segment = { start: Math.max(0, kept[0].start - PAD), end: kept[0].end + PAD };
+  const first = a.words[kept[0]];
+  let cur: Segment = { start: Math.max(0, first.start - PAD), end: first.end + PAD };
   for (let k = 1; k < kept.length; k++) {
-    const prev = kept[k - 1];
-    const w = kept[k];
+    const prev = a.words[kept[k - 1]];
+    const w = a.words[kept[k]];
     const removedBetween = a.words.some((x, i) => a.cutIdx[i] && x.start >= prev.end - 0.01 && x.end <= w.start + 0.01);
     const gap = w.start - prev.end;
     if (!removedBetween && gap <= MAX_GAP) {
       cur.end = w.end + PAD;
     } else {
       const keepEach = Math.min(gap, removedBetween ? 0.18 : KEEP_GAP) / 2;
-      cur.end = prev.end + keepEach;
+      const end = prev.end + keepEach;
+      const start = w.start - keepEach;
+      const cut = a.words.slice(kept[k - 1] + 1, kept[k]);
+      cur.end = Math.max(end, Math.min(end + padding, start, ...cut.map((x) => x.start)));
+      const next = Math.min(start, Math.max(start - padding, end, ...cut.map((x) => x.end)));
+      // The whole pause fits in the padding: nothing left to cut here.
+      if (padding > 0 && !cut.length && start - end <= 2 * padding) {
+        cur.end = w.end + PAD;
+        continue;
+      }
       segs.push(cur);
-      cur = { start: w.start - keepEach, end: w.end + PAD };
+      cur = { start: next, end: w.end + PAD };
     }
   }
-  cur.end = Math.min(cur.end + 0.25, a.duration);
   segs.push(cur);
+
+  // The outer edges: before the first kept word and after the last one.
+  const head = a.words.slice(0, kept[0]);
+  const tail = a.words.slice(kept[kept.length - 1] + 1);
+  segs[0].start = Math.min(segs[0].start, Math.max(0, segs[0].start - padding, ...head.map((x) => x.end)));
+  const end = cur.end + 0.25;
+  cur.end = Math.min(a.duration, Math.max(end, Math.min(end + padding, ...tail.map((x) => x.start))));
   return segs.filter((s) => s.end - s.start > 0.05);
 }
 

@@ -16,6 +16,7 @@ You need Node 20+, `ffmpeg` on your PATH and an [OpenRouter key](https://openrou
 export OPENROUTER_API_KEY=...
 npx -y github:thoufeekx/umless my-video.mp4          # writes my-video.umless.mp4
 npx -y github:thoufeekx/umless my-video.mp4 --score  # Um Score only, no render
+npx -y github:thoufeekx/umless my-video.mp4 --padding 150  # more air around each cut (default 80 ms)
 ```
 
 The first run builds the CLI from GitHub, so it takes a minute; later runs are cached. (`npx umless` without the `github:` prefix will work once the package is on npm.) From a clone:
@@ -49,7 +50,7 @@ What's different from the cloud path:
 - **Filler words:** um, uh, er and similar. The transcriber keeps every "um" (many speech-to-text models silently drop them).
 - **Stutters and repeated phrases:** "the the", "so so so".
 - **Retakes and false starts:** say a sentence twice and it keeps the last clean one.
-- **Dead air:** long pauses shrink to a natural 0.25 s.
+- **Dead air:** long pauses shrink to a natural 0.4 s (0.25 s with `--padding 0`).
 - **Clean cuts:** every boundary snaps to the quietest 10 ms nearby, with 15 ms fades, so you don't hear clicks.
 
 ## On real footage

@@ -53,6 +53,23 @@ test("an added filler is counted and cut, and the real words around it are kept"
   for (const x of words) assert.ok(kept((x.start + x.end) / 2), `"${x.text}" should be kept`);
 });
 
+test("keepSegments: padding adds air around cuts but never brings a cut word back", () => {
+  const a = {
+    words: [w("So", 0.2, 0.4), w("um", 0.55, 0.8), w("think", 0.95, 1.3), w("so", 3, 3.3)],
+    cutIdx: { 1: "filler" },
+    duration: 5,
+  } as unknown as Parameters<typeof keepSegments>[0];
+  const ranges = (padding?: number) => keepSegments(a, padding).map((s) => [s.start, s.end].map((t) => Math.round(t * 1000)));
+  const total = (padding?: number) => keepSegments(a, padding).reduce((t, s) => t + s.end - s.start, 0);
+
+  assert.deepEqual(ranges(0), [[160, 490], [860, 1425], [2875, 3590]]);
+  assert.deepEqual(ranges(), ranges(0.08));
+  assert.ok(total(0) < total(0.08) && total(0.08) < total(0.15));
+  assert.deepEqual(ranges(0.15), [[10, 550], [800, 1575], [2725, 3740]]);
+  // Enough padding to cover the whole pause merges the two sides; the um stays cut.
+  assert.deepEqual(ranges(1), [[0, 550], [800, 4590]]);
+});
+
 test("withRetry: retries dropped sockets and 5xx, not 4xx", async () => {
   let n = 0;
   const flaky = async () => {
